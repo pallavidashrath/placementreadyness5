@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Building2, Briefcase, Calendar, CheckCircle2, HelpCircle, Lightbulb, Target } from 'lucide-react';
+import { ArrowLeft, Building2, Briefcase, Calendar, CheckCircle2, HelpCircle, Lightbulb, Target, Download, Copy, Check, ArrowRight, AlertCircle } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { CircularProgress } from '../components/dashboard/CircularProgress';
-import { getLatestAnalysis, getHistoryItem } from '../utils/storageService';
-import type { HistoryEntry, ExtractedSkills } from '../types/analysis';
+import { SkillTag } from '../components/analysis/SkillTag';
+import { getLatestAnalysis, getHistoryItem, updateHistoryItem } from '../utils/storageService';
+import type { HistoryEntry, ExtractedSkills, SkillConfidence, SkillConfidenceMap } from '../types/analysis';
 
 const categoryLabels: Record<keyof ExtractedSkills, string> = {
   coreCS: 'Core CS',
@@ -29,6 +30,8 @@ export const ResultsPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [analysis, setAnalysis] = useState<HistoryEntry | null>(null);
   const [loading, setLoading] = useState(true);
+  const [skillConfidence, setSkillConfidence] = useState<SkillConfidenceMap>({});
+  const [copiedSection, setCopiedSection] = useState<string | null>(null);
 
   useEffect(() => {
     const id = searchParams.get('id');
@@ -40,9 +43,155 @@ export const ResultsPage: React.FC = () => {
       result = getLatestAnalysis();
     }
 
+    if (result) {
+      // Initialize skill confidence from saved state or default to 'practice'
+      const initialConfidence: SkillConfidenceMap = {};
+      Object.values(result.extractedSkills).flat().forEach((skill) => {
+        initialConfidence[skill] = result.skillConfidenceMap?.[skill] || 'practice';
+      });
+      setSkillConfidence(initialConfidence);
+    }
+
     setAnalysis(result);
     setLoading(false);
   }, [searchParams]);
+
+  // Calculate adjusted score based on skill confidence
+  const adjustedScore = useMemo(() => {
+    if (!analysis) return 0;
+    
+    let score = analysis.readinessScore;
+    
+    Object.values(skillConfidence).forEach((confidence) => {
+      if (confidence === 'know') {
+        score += 2;
+      } else {
+        score -= 2;
+      }
+    });
+    
+    return Math.max(0, Math.min(100, score));
+  }, [analysis, skillConfidence]);
+
+  // Get weak skills (marked as 'practice')
+  const weakSkills = useMemo(() => {
+    return Object.entries(skillConfidence)
+      .filter(([_, confidence]) => confidence === 'practice')
+      .map(([skill]) => skill)
+      .slice(0, 3);
+  }, [skillConfidence]);
+
+  const handleSkillToggle = useCallback((skill: string, confidence: SkillConfidence) => {
+    setSkillConfidence((prev) => {
+      const updated = { ...prev, [skill]: confidence };
+      
+      // Save to localStorage
+      if (analysis) {
+        const newAdjustedScore = Math.max(0, Math.min(100, 
+          analysis.readinessScore + Object.values(updated).reduce((acc, c) => {
+            return acc + (c === 'know' ? 2 : -2);
+          }, 0)
+        ));
+        
+        updateHistoryItem(analysis.id, {
+          skillConfidenceMap: updated,
+          adjustedScore: newAdjustedScore,
+        });
+      }
+      
+      return updated;
+    });
+  }, [analysis]);
+
+  const copyToClipboard = async (text: string, section: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSection(section);
+      setTimeout(() => setCopiedSection(null), 2000);
+    } catch (err) {
+      console.error('Failed to copy:', err);
+    }
+  };
+
+  const generatePlanText = () => {
+    if (!analysis) return '';
+    return analysis.plan.map((day) => 
+      `Day ${day.day}: ${day.title}\n${day.tasks.map((t) => `  - ${t}`).join('\n')}`
+    ).join('\n\n');
+  };
+
+  const generateChecklistText = () => {
+    if (!analysis) return '';
+    return analysis.checklist.map((round) => 
+      `Round ${round.round}: ${round.title}\n${round.items.map((i) => `  - ${i}`).join('\n')}`
+    ).join('\n\n');
+  };
+
+  const generateQuestionsText = () => {
+    if (!analysis) return '';
+    return analysis.questions.map((q, i) => `${i + 1}. ${q}`).join('\n');
+  };
+
+  const generateFullReport = () => {
+    if (!analysis) return '';
+    return `
+PLACEMENT READINESS ANALYSIS
+============================
+
+Company: ${analysis.company}
+Role: ${analysis.role}
+Date: ${new Date(analysis.createdAt).toLocaleDateString()}
+
+READINESS SCORE
+===============
+Base Score: ${analysis.readinessScore}/100
+Adjusted Score: ${adjustedScore}/100
+
+SKILLS ASSESSMENT
+=================
+${Object.entries(analysis.extractedSkills)
+  .filter(([_, skills]) => skills.length > 0)
+  .map(([category, skills]) => {
+    const label = categoryLabels[category as keyof ExtractedSkills];
+    const skillList = (skills as string[]).map((s: string) => {
+      const confidence = skillConfidence[s] || 'practice';
+      return `  - ${s} [${confidence === 'know' ? 'Known' : 'Needs Practice'}]`;
+    }).join('\n');
+    return `${label}:\n${skillList}`;
+  }).join('\n\n')}
+
+7-DAY PREPARATION PLAN
+======================
+${generatePlanText()}
+
+ROUND-WISE CHECKLIST
+====================
+${generateChecklistText()}
+
+INTERVIEW QUESTIONS
+===================
+${generateQuestionsText()}
+
+WEAK AREAS TO FOCUS ON
+======================
+${weakSkills.length > 0 ? weakSkills.join(', ') : 'None identified'}
+
+Generated by Placement Readiness Platform
+`.trim();
+  };
+
+  const downloadReport = () => {
+    const report = generateFullReport();
+    const blob = new Blob([report], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `placement-readiness-${analysis?.company || 'analysis'}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   if (loading) {
     return (
@@ -71,6 +220,7 @@ export const ResultsPage: React.FC = () => {
   }
 
   const hasSkills = Object.values(analysis.extractedSkills).some((arr) => arr.length > 0);
+  const scoreChanged = adjustedScore !== analysis.readinessScore;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -113,10 +263,30 @@ export const ResultsPage: React.FC = () => {
             <CardTitle className="flex items-center gap-2">
               <Target className="text-primary" size={24} />
               Overall Readiness
+              {scoreChanged && (
+                <span className="text-sm font-normal text-gray-500 ml-2">
+                  (Updated based on your assessment)
+                </span>
+              )}
             </CardTitle>
           </CardHeader>
-          <CardContent className="flex justify-center py-8">
-            <CircularProgress value={analysis.readinessScore} max={100} />
+          <CardContent className="flex flex-col items-center py-8">
+            <CircularProgress value={adjustedScore} max={100} />
+            <div className="mt-4 text-center">
+              <p className="text-sm text-gray-500">
+                Base Score: {analysis.readinessScore}
+                {scoreChanged && (
+                  <span className={`ml-2 font-medium ${
+                    adjustedScore > analysis.readinessScore ? 'text-green-600' : 'text-orange-600'
+                  }`}>
+                    → {adjustedScore > analysis.readinessScore ? '+' : ''}{adjustedScore - analysis.readinessScore}
+                  </span>
+                )}
+              </p>
+              <p className="text-xs text-gray-400 mt-1">
+                Click skills below to update your confidence level
+              </p>
+            </div>
           </CardContent>
         </Card>
 
@@ -141,12 +311,13 @@ export const ResultsPage: React.FC = () => {
                         </h4>
                         <div className="flex flex-wrap gap-2">
                           {skills.map((skill) => (
-                            <span
+                            <SkillTag
                               key={skill}
-                              className={`px-3 py-1 rounded-full text-sm font-medium ${categoryColors[category]}`}
-                            >
-                              {skill}
-                            </span>
+                              skill={skill}
+                              categoryColor={categoryColors[category]}
+                              confidence={skillConfidence[skill] || 'practice'}
+                              onToggle={handleSkillToggle}
+                            />
                           ))}
                         </div>
                       </div>
@@ -194,6 +365,54 @@ export const ResultsPage: React.FC = () => {
                 </ul>
               </div>
             ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Export Tools */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Download className="text-primary" size={24} />
+            Export Tools
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <button
+              onClick={() => copyToClipboard(generatePlanText(), 'plan')}
+              className="flex items-center justify-center gap-2 px-4 py-3 bg-gray-50 hover:bg-primary-50 text-gray-700 hover:text-primary rounded-lg transition-colors"
+            >
+              {copiedSection === 'plan' ? <Check size={18} /> : <Copy size={18} />}
+              <span className="text-sm font-medium">
+                {copiedSection === 'plan' ? 'Copied!' : 'Copy 7-Day Plan'}
+              </span>
+            </button>
+            <button
+              onClick={() => copyToClipboard(generateChecklistText(), 'checklist')}
+              className="flex items-center justify-center gap-2 px-4 py-3 bg-gray-50 hover:bg-primary-50 text-gray-700 hover:text-primary rounded-lg transition-colors"
+            >
+              {copiedSection === 'checklist' ? <Check size={18} /> : <Copy size={18} />}
+              <span className="text-sm font-medium">
+                {copiedSection === 'checklist' ? 'Copied!' : 'Copy Checklist'}
+              </span>
+            </button>
+            <button
+              onClick={() => copyToClipboard(generateQuestionsText(), 'questions')}
+              className="flex items-center justify-center gap-2 px-4 py-3 bg-gray-50 hover:bg-primary-50 text-gray-700 hover:text-primary rounded-lg transition-colors"
+            >
+              {copiedSection === 'questions' ? <Check size={18} /> : <Copy size={18} />}
+              <span className="text-sm font-medium">
+                {copiedSection === 'questions' ? 'Copied!' : 'Copy Questions'}
+              </span>
+            </button>
+            <button
+              onClick={downloadReport}
+              className="flex items-center justify-center gap-2 px-4 py-3 bg-primary hover:bg-primary-600 text-white rounded-lg transition-colors"
+            >
+              <Download size={18} />
+              <span className="text-sm font-medium">Download TXT</span>
+            </button>
           </div>
         </CardContent>
       </Card>
@@ -254,6 +473,53 @@ export const ResultsPage: React.FC = () => {
                 <p className="text-gray-700">{question}</p>
               </div>
             ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Action Next Box */}
+      <Card className="bg-gradient-to-r from-primary-50 to-white border-primary-200">
+        <CardContent className="py-6">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 bg-primary rounded-lg flex items-center justify-center shrink-0">
+              <AlertCircle className="text-white" size={24} />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">Action Next</h3>
+              
+              {weakSkills.length > 0 ? (
+                <div className="mb-4">
+                  <p className="text-gray-600 mb-2">Top skills to focus on:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {weakSkills.map((skill) => (
+                      <span
+                        key={skill}
+                        className="px-3 py-1 bg-orange-100 text-orange-800 rounded-full text-sm font-medium"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-gray-600 mb-4">
+                  Great job! You have marked all skills as known. Focus on revision and mock interviews.
+                </p>
+              )}
+              
+              <div className="flex items-center gap-4">
+                <button
+                  onClick={() => navigate('/dashboard/practice')}
+                  className="flex items-center gap-2 bg-primary hover:bg-primary-600 text-white font-medium py-2.5 px-5 rounded-lg transition-colors"
+                >
+                  Start Day 1 Plan Now
+                  <ArrowRight size={16} />
+                </button>
+                <span className="text-sm text-gray-500">
+                  Begin with basics and core CS fundamentals
+                </span>
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>

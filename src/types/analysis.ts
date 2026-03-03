@@ -27,6 +27,12 @@ export interface DayPlan {
   tasks: string[];
 }
 
+export type SkillConfidence = 'know' | 'practice';
+
+export interface SkillConfidenceMap {
+  [skill: string]: SkillConfidence;
+}
+
 export interface AnalysisResult {
   id: string;
   createdAt: string;
@@ -38,6 +44,8 @@ export interface AnalysisResult {
   plan: DayPlan[];
   questions: string[];
   readinessScore: number;
+  skillConfidenceMap?: SkillConfidenceMap;
+  adjustedScore?: number;
 }
 
 export interface HistoryEntry extends AnalysisResult {}

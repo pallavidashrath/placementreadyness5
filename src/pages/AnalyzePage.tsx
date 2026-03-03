@@ -51,7 +51,7 @@ export const AnalyzePage: React.FC = () => {
     setIsAnalyzing(false);
 
     // Navigate to results
-    navigate('/results');
+    navigate('/dashboard/results');
   };
 
   return (

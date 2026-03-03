@@ -64,3 +64,16 @@ export function clearHistory(): void {
     console.error('Failed to clear history:', error);
   }
 }
+
+export function updateHistoryItem(id: string, updates: Partial<HistoryEntry>): void {
+  try {
+    const history = getHistory();
+    const index = history.findIndex((item) => item.id === id);
+    if (index !== -1) {
+      history[index] = { ...history[index], ...updates };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    }
+  } catch (error) {
+    console.error('Failed to update history item:', error);
+  }
+}

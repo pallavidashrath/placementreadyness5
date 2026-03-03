@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, BookOpen, ClipboardCheck, FileText, User } from 'lucide-react';
+import { LayoutDashboard, BookOpen, ClipboardCheck, FileText, User, Sparkles, History } from 'lucide-react';
 
 interface NavItemProps {
   to: string;
@@ -27,6 +27,8 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label }) => (
 export const Sidebar: React.FC = () => {
   const navItems = [
     { to: '/dashboard', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
+    { to: '/dashboard/analyze', icon: <Sparkles size={20} />, label: 'Analyze JD' },
+    { to: '/dashboard/history', icon: <History size={20} />, label: 'History' },
     { to: '/dashboard/practice', icon: <BookOpen size={20} />, label: 'Practice' },
     { to: '/dashboard/assessments', icon: <ClipboardCheck size={20} />, label: 'Assessments' },
     { to: '/dashboard/resources', icon: <FileText size={20} />, label: 'Resources' },

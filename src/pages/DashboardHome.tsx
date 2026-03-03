@@ -1,10 +1,13 @@
-import React from 'react';
-import { LayoutDashboard, Clock, Calendar } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { LayoutDashboard, Clock, Calendar, Sparkles, History, Building2, Briefcase, Target, ArrowRight } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { CircularProgress } from '../components/dashboard/CircularProgress';
 import { SkillRadarChart } from '../components/dashboard/SkillRadarChart';
 import { DayActivityCircles } from '../components/dashboard/DayActivityCircles';
+import { getHistory } from '../utils/storageService';
+import type { HistoryEntry } from '../types/analysis';
 
 const upcomingAssessments = [
   { name: 'DSA Mock Test', date: 'Tomorrow', time: '10:00 AM', icon: <Clock size={16} /> },
@@ -13,12 +16,42 @@ const upcomingAssessments = [
 ];
 
 export const DashboardHome: React.FC = () => {
+  const navigate = useNavigate();
+  const [recentAnalyses, setRecentAnalyses] = useState<HistoryEntry[]>([]);
+
+  useEffect(() => {
+    const history = getHistory();
+    setRecentAnalyses(history.slice(0, 3));
+  }, []);
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <LayoutDashboard className="text-primary" size={28} />
         <h2 className="text-2xl font-bold text-gray-900">Dashboard</h2>
       </div>
+
+      {/* Start Analysis CTA */}
+      <Card className="bg-gradient-to-r from-primary to-primary-600 text-white">
+        <CardContent className="py-8">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-2xl font-bold mb-2">Ready to prepare for your dream job?</h3>
+              <p className="text-primary-100">
+                Analyze a job description to get personalized preparation recommendations.
+              </p>
+            </div>
+            <button
+              onClick={() => navigate('/dashboard/analyze')}
+              className="bg-white text-primary hover:bg-gray-100 font-semibold py-3 px-6 rounded-lg transition-colors flex items-center gap-2"
+            >
+              <Sparkles size={20} />
+              Start Analysis
+              <ArrowRight size={16} />
+            </button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* 2-column grid layout */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -105,6 +138,53 @@ export const DashboardHome: React.FC = () => {
             </div>
           </CardContent>
         </Card>
+
+        {/* Recent Analyses */}
+        {recentAnalyses.length > 0 && (
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <History className="text-primary" size={20} />
+                Recent Analyses
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {recentAnalyses.map((analysis) => (
+                  <div
+                    key={analysis.id}
+                    onClick={() => navigate(`/dashboard/results?id=${analysis.id}`)}
+                    className="p-4 border border-gray-200 rounded-lg hover:border-primary hover:bg-primary-50 transition-all cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 mb-2">
+                      <Building2 size={16} className="text-gray-400" />
+                      <span className="font-medium text-gray-900 truncate">{analysis.company}</span>
+                    </div>
+                    <div className="flex items-center gap-2 mb-3">
+                      <Briefcase size={14} className="text-gray-400" />
+                      <span className="text-sm text-gray-500 truncate">{analysis.role}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-gray-400">
+                        {new Date(analysis.createdAt).toLocaleDateString()}
+                      </span>
+                      <div className="flex items-center gap-1 px-2 py-1 bg-primary-100 rounded text-primary text-sm font-medium">
+                        <Target size={14} />
+                        {analysis.readinessScore}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <button
+                onClick={() => navigate('/dashboard/history')}
+                className="w-full mt-4 text-primary hover:bg-primary-50 font-medium py-2 rounded-lg transition-colors"
+              >
+                View All History
+              </button>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );
